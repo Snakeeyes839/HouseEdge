@@ -9,6 +9,7 @@ pub enum DealerEvent {
     None,
 }
 
+// Dealer State that holds the State Structs
 #[derive(Debug, PartialEq)]
 pub enum DealerState {
     Deal(Deal),
@@ -17,6 +18,8 @@ pub enum DealerState {
     End(End),
 }
 
+// Dealer State Implementation that returns the new DealerState and the 
+// Dealer event that will drive the state change for the PlayerState
 impl DealerState {
     pub fn new(up_card: i32, hole_card: i32) -> DealerState {
         let state = Deal::new(up_card, hole_card);
@@ -25,10 +28,10 @@ impl DealerState {
 
     pub fn transition(self, event: PlayerEvent) -> Self {
         match self {
-            DealerState::Deal(s) => s.transition(),
-            DealerState::Wait(s) => s.transition(),
-            DealerState::Play(s) => s.transition(),
-            DealerState::End(s) => s.transition(),
+            DealerState::Deal(s) => s.transition(event),
+            DealerState::Wait(s) => s.transition(event),
+            DealerState::Play(s) => s.transition(event),
+            DealerState::End(s) => s.transition(event),
         }
     }
 
@@ -80,12 +83,27 @@ impl Deal {
         }
     }
 
-    fn transition(self) -> DealerState {
-        DealerState::Deal(self)
-    }
-
     fn print(&self) {
         println!("{}, {}", self.up_card, self.hole_card);
+    }
+
+    fn transition(self, event: PlayerEvent) -> DealerState {
+        match event {
+            PlayerEvent::Insurance => DealerState::Deal(self),
+            PlayerEvent::Play => DealerState::Wait(self.wait()),
+            PlayerEvent::End => DealerState::Deal(self),
+            PlayerEvent::None => DealerState::Deal(self),
+        }
+    }
+
+    pub fn wait(self) -> Wait {
+        println!("Deal transitioning to WaitForDealer");
+
+        Wait {
+            up_card: self.up_card,
+            hole_card: self.hole_card,
+            total: self.total,
+        }
     }
 }
 
@@ -93,9 +111,18 @@ impl Wait {
     fn print(&self) {
         println!("Wait {}", self.total);
     }
-    
-    fn transition(self) -> DealerState {
-        DealerState::Wait(self)
+
+    fn transition(self, event: PlayerEvent) -> DealerState {
+        match event {
+            PlayerEvent::Insurance => DealerState::Wait(self.wait()),
+            PlayerEvent::Play => DealerState::Wait(self.wait()),
+            PlayerEvent::End => DealerState::Wait(self.wait()),
+            PlayerEvent::None => DealerState::Wait(self.wait()),
+        }
+    }
+
+    pub fn wait(self) -> Self {
+        self
     }
 }
 
@@ -104,8 +131,17 @@ impl Play {
         println!("Play ${}", self.total);
     }
 
-    fn transition(self) -> DealerState {
-        DealerState::Play(self)
+    fn transition(self, event: PlayerEvent) -> DealerState {
+        match event {
+            PlayerEvent::Insurance => DealerState::Play(self.play()),
+            PlayerEvent::Play => DealerState::Play(self.play()),
+            PlayerEvent::End => DealerState::Play(self.play()),
+            PlayerEvent::None => DealerState::Play(self.play()),
+        }
+    }
+
+    fn play(self) -> Self {
+        self
     }
 }
 
@@ -114,7 +150,7 @@ impl End {
         println!("End {}", self.total);
     }
 
-    fn transition(self) -> DealerState {
+    fn transition(self, event: PlayerEvent) -> DealerState {
         DealerState::End(self)
     }
 }
@@ -123,13 +159,15 @@ impl End {
 #[cfg(test)] 
 mod tests {
     use super::*;
-
+    
+    // Deal State
     #[test]
-    fn deal_insurance_event() {
+    fn deal_state_insurance_event() {
         let state = DealerState::new(11, 10);
+        let event = PlayerEvent::Insurance;
 
         assert_eq!(
-            state.transition(PlayerEvent::None), 
+            state.transition(event), 
             DealerState::Deal(Deal{
                 up_card: 11,
                 hole_card: 10,
@@ -139,12 +177,13 @@ mod tests {
     }
 
     #[test]
-    fn deal_play_event() {
+    fn deal_state_play_event() {
         let state = DealerState::new(11, 10);
+        let event = PlayerEvent::Play;
 
         assert_eq!(
-            state, 
-            DealerState::Deal(Deal{
+            state.transition(event), 
+            DealerState::Wait(Wait{
                 up_card: 11,
                 hole_card: 10,
                 total: 21,
@@ -153,12 +192,13 @@ mod tests {
     }
 
     #[test]
-    fn deal_end_event() {
+    fn deal_state_end_event() {
         let state = DealerState::new(11, 10);
+        let event = PlayerEvent::End;
 
         assert_eq!(
-            state, 
-            DealerState::Deal(Deal{
+            state.transition(event), 
+            DealerState::Wait(Wait{
                 up_card: 11,
                 hole_card: 10,
                 total: 21,
@@ -167,12 +207,33 @@ mod tests {
     }
 
     #[test]
-    fn deal_no_event() {
+    fn deal_state_no_event() {
         let state = DealerState::new(11, 10);
+        let event = PlayerEvent::None;
 
         assert_eq!(
-            state, 
-            DealerState::Deal(Deal{
+            state.transition(event), 
+            DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+            })
+        );
+    }
+    
+    // Wait State
+    #[test]
+    fn wait_state_insurance_event() {
+        let state = DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::Insurance;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Wait(Wait{
                 up_card: 11,
                 hole_card: 10,
                 total: 21,
@@ -181,29 +242,204 @@ mod tests {
     }
 
     #[test]
-    fn deal_blackjack_event() {
-        let state = DealerState::new(10, 11);
+    fn wait_state_play_event() {
+        let state = DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::Play;
 
         assert_eq!(
-            state, 
-            DealerState::Deal(Deal{
-                up_card: 10,
-                hole_card: 11,
+            state.transition(event), 
+            DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
                 total: 21,
             })
         );
     }
 
     #[test]
-    fn deal_no_blackjack_event() {
-        let state = DealerState::new(9, 11);
+    fn wait_state_end_event() {
+        let state = DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::End;
 
         assert_eq!(
-            state, 
-            DealerState::Deal(Deal{
-                up_card: 9,
-                hole_card: 11,
-                total: 20,
+            state.transition(event), 
+            DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+            })
+        );
+    }
+
+    #[test]
+    fn wait_state_no_event() {
+        let state = DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::None;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+            })
+        );
+    }
+
+    // Play State
+    #[test]
+    fn play_state_insurance_event() {
+        let state = DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+        });
+        let event = PlayerEvent::Insurance;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn play_state_play_event() {
+        let state = DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+        });
+        let event = PlayerEvent::Play;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn play_state_end_event() {
+        let state = DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+        });
+        let event = PlayerEvent::End;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn play_state_no_event() {
+        let state = DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+        });
+        let event = PlayerEvent::None;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Play(Play {
+                cards: vec![5, 6],
+                total: 11,
+                soft_total: 11,
+                ace_count: 0,
+            })
+        );
+    }
+
+    // End State should only lead to End State
+    #[test]
+    fn end_state_insurance_event() {
+        let state = DealerState::End(End{
+                total: 17,
+        });
+        let event = PlayerEvent::Insurance;
+
+        assert_eq!(
+            state.transition(event),
+            DealerState::End(End{
+                total: 17,
+            })
+        );
+    }
+
+    #[test]
+    fn end_state_play_event() {
+        let state = DealerState::End(End{
+                total: 17,
+        });
+        let event = PlayerEvent::Play;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::End(End{
+                total: 17,
+            })
+        );
+    }
+
+    #[test]
+    fn end_state_end_event() {
+        let state = DealerState::End(End{
+                total: 17,
+        });
+        let event = PlayerEvent::End;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::End(End{
+                total: 17,
+            })
+        );
+    }
+
+    #[test]
+    fn end_state_no_event() {
+        let state = DealerState::End(End{
+                total: 17,
+        });
+        let event = PlayerEvent::None;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::End(End{
+                total: 17,
             })
         );
     }
