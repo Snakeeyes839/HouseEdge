@@ -64,7 +64,7 @@ pub struct Check {
 
 #[derive(Debug, PartialEq)]
 pub struct Wait {
-    up_card: i32, // While waiting for Player, the game may end before drawing more cards
+    up_card: i32,   // While waiting for Player the game may end before drawing more cards
     hole_card: i32, // So, no need utilizing the Heap with Vec unless necessary
     total: i32,
 }
@@ -100,9 +100,9 @@ impl Deal {
     fn transition(self, event: PlayerEvent) -> DealerState {
         match event {
             PlayerEvent::Insurance => DealerState::Check(self.check()),
-            PlayerEvent::Play => DealerState::Wait(self.wait()),
-            PlayerEvent::End => DealerState::End(self.end()),
-            PlayerEvent::None => DealerState::Deal(self),
+            PlayerEvent::Play      => DealerState::Wait(self.wait()),
+            PlayerEvent::End       => DealerState::End(self.end()),
+            PlayerEvent::None      => DealerState::Deal(self),
         }
     }
 
@@ -147,17 +147,10 @@ impl Check {
 
     fn transition(self, event: PlayerEvent) -> DealerState {
         match event {
-            PlayerEvent::Insurance => DealerState::Check(self.check()),
             PlayerEvent::Play => DealerState::Wait(self.wait()),
-            PlayerEvent::End => DealerState::End(self.end()),
-            PlayerEvent::None => DealerState::Check(self.check()),
+            PlayerEvent::End  => DealerState::End(self.end()),
+            _                 => DealerState::Check(self),
         }
-    }
-
-    fn check(self) -> Self {
-        println!("Check transitioning to Check");
-
-        self
     }
 
     fn wait(self) -> Wait {
@@ -186,17 +179,10 @@ impl Wait {
 
     fn transition(self, event: PlayerEvent) -> DealerState {
         match event {
-            PlayerEvent::Insurance => DealerState::Wait(self.wait()),
-            PlayerEvent::Play => DealerState::Wait(self.wait()),
-            PlayerEvent::End => DealerState::End(self.end()),
+            PlayerEvent::End  => DealerState::End(self.end()),
             PlayerEvent::None => DealerState::Play(self.play()),
+            _                 => DealerState::Wait(self),
         }
-    }
-
-    fn wait(self) -> Self {
-        println!("Wait transitioning to Wait");
-
-        self
     }
 
     fn play(self) -> Play {
@@ -253,10 +239,8 @@ impl Play {
 
     fn transition(self, event: PlayerEvent) -> DealerState {
         match event {
-            PlayerEvent::Insurance => DealerState::Play(self.play()),
-            PlayerEvent::Play => DealerState::Play(self.play()),
             PlayerEvent::End => DealerState::End(self.end()),
-            PlayerEvent::None => DealerState::Play(self.play()),
+            _                => DealerState::Play(self),
         }
     }
 
