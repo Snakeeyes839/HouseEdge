@@ -13,6 +13,7 @@ pub enum DealerEvent {
 #[derive(Debug, PartialEq)]
 pub enum DealerState {
     Deal(Deal),
+    Check(Check),
     Wait(Wait),
     Play(Play),
     End(End),
@@ -28,19 +29,21 @@ impl DealerState {
 
     pub fn transition(self, event: PlayerEvent) -> Self {
         match self {
-            DealerState::Deal(s) => s.transition(event),
-            DealerState::Wait(s) => s.transition(event),
-            DealerState::Play(s) => s.transition(event),
-            DealerState::End(s) => s.transition(event),
+            DealerState::Deal(s)  => s.transition(event),
+            DealerState::Check(s) => s.transition(event),
+            DealerState::Wait(s)  => s.transition(event),
+            DealerState::Play(s)  => s.transition(event),
+            DealerState::End(s)   => s.transition(event),
         }
     }
 
     pub fn print(&self) {
         match self {
-            DealerState::Deal(s) => s.print(),
-            DealerState::Wait(s) => s.print(),
-            DealerState::Play(s) => s.print(),
-            DealerState::End(s) => s.print(),
+            DealerState::Deal(s)  => s.print(),
+            DealerState::Check(s) => s.print(),
+            DealerState::Wait(s)  => s.print(),
+            DealerState::Play(s)  => s.print(),
+            DealerState::End(s)   => s.print(),
         }
     }
 }
@@ -53,8 +56,15 @@ pub struct Deal {
 }
 
 #[derive(Debug, PartialEq)]
+pub struct Check {
+    up_card: i32,   // While checking, the game may end before drawing more cards
+    hole_card: i32, // So, no need utilizing the Heap with Vec unless necessary
+    total: i32,
+}
+
+#[derive(Debug, PartialEq)]
 pub struct Wait {
-    up_card: i32, // While waiting for Player the game may end before drawing more cards
+    up_card: i32, // While waiting for Player, the game may end before drawing more cards
     hole_card: i32, // So, no need utilizing the Heap with Vec unless necessary
     total: i32,
 }
@@ -89,20 +99,82 @@ impl Deal {
 
     fn transition(self, event: PlayerEvent) -> DealerState {
         match event {
-            PlayerEvent::Insurance => DealerState::Deal(self),
+            PlayerEvent::Insurance => DealerState::Check(self.check()),
             PlayerEvent::Play => DealerState::Wait(self.wait()),
-            PlayerEvent::End => DealerState::Deal(self),
+            PlayerEvent::End => DealerState::End(self.end()),
             PlayerEvent::None => DealerState::Deal(self),
         }
     }
 
-    pub fn wait(self) -> Wait {
-        println!("Deal transitioning to WaitForDealer");
+    fn check(self) -> Check {
+        println!("Deal transitioning to Check");
+
+        let event = match self.total {
+            21 => DealerEvent::BJ,
+            _ => DealerEvent::NoBJ,
+        };
+
+        Check {
+            up_card: self.up_card,
+            hole_card: self.hole_card,
+            total: self.total,
+        }
+    }
+
+    fn wait(self) -> Wait {
+        println!("Deal transitioning to Wait");
 
         Wait {
             up_card: self.up_card,
             hole_card: self.hole_card,
             total: self.total,
+        }
+    }
+
+    fn end(self) -> End {
+        println!("Deal transitioning to End");
+
+        End {
+            total: self.total,
+        }
+    }
+}
+
+impl Check {
+    fn print(&self) {
+        println!("Check {}", self.total);
+    }
+
+    fn transition(self, event: PlayerEvent) -> DealerState {
+        match event {
+            PlayerEvent::Insurance => DealerState::Check(self.check()),
+            PlayerEvent::Play => DealerState::Wait(self.wait()),
+            PlayerEvent::End => DealerState::End(self.end()),
+            PlayerEvent::None => DealerState::Check(self.check()),
+        }
+    }
+
+    fn check(self) -> Self {
+        println!("Check transitioning to Check");
+
+        self
+    }
+
+    fn wait(self) -> Wait {
+        println!("Check transitioning to Wait");
+
+        Wait {
+            up_card: self.up_card,
+            hole_card: self.hole_card,
+            total: self.total,
+        }
+    }
+
+    fn end(self) -> End {
+        println!("Check transitioning to End");
+
+        End {
+            total: self.total
         }
     }
 }
@@ -116,13 +188,61 @@ impl Wait {
         match event {
             PlayerEvent::Insurance => DealerState::Wait(self.wait()),
             PlayerEvent::Play => DealerState::Wait(self.wait()),
-            PlayerEvent::End => DealerState::Wait(self.wait()),
-            PlayerEvent::None => DealerState::Wait(self.wait()),
+            PlayerEvent::End => DealerState::End(self.end()),
+            PlayerEvent::None => DealerState::Play(self.play()),
         }
     }
 
-    pub fn wait(self) -> Self {
+    fn wait(self) -> Self {
+        println!("Wait transitioning to Wait");
+
         self
+    }
+
+    fn play(self) -> Play {
+        println!("Wait transitioning to Play");
+        
+        let cards = vec![self.up_card, self.hole_card];
+        let hard_total: i32;
+        let mut soft_total: i32;
+        let mut ace_count = 0;
+
+        if self.up_card == 11 {
+            soft_total = 1;
+            ace_count = 1;
+
+        } else {
+            soft_total = self.up_card;
+        }
+
+        if self.hole_card == 11 {
+            soft_total += 1;
+            ace_count += 1;
+        } else {
+            soft_total += self.hole_card;
+        }
+
+        // We need to restrict the hard total to be below 21 on the first hand
+        if ace_count == 2 {
+            hard_total = 12;
+        } else {
+            hard_total = self.up_card + self.hole_card;
+        }
+
+        Play {
+            cards: cards,
+            total: hard_total,
+            soft_total: soft_total,
+            ace_count: ace_count,
+        }  
+    }
+
+    fn end(self) -> End {
+        println!("Wait transitioning to End");
+
+        End {
+            total: self.total
+        }
     }
 }
 
@@ -135,13 +255,22 @@ impl Play {
         match event {
             PlayerEvent::Insurance => DealerState::Play(self.play()),
             PlayerEvent::Play => DealerState::Play(self.play()),
-            PlayerEvent::End => DealerState::Play(self.play()),
+            PlayerEvent::End => DealerState::End(self.end()),
             PlayerEvent::None => DealerState::Play(self.play()),
         }
     }
 
     fn play(self) -> Self {
+        println!("Play transitioning to Play");
+
         self
+    }
+    
+    fn end(self) -> End {
+        println!("Play transitioning to End");
+        End {
+            total: self.total,
+        }
     }
 }
 
@@ -168,7 +297,7 @@ mod tests {
 
         assert_eq!(
             state.transition(event), 
-            DealerState::Deal(Deal{
+            DealerState::Check(Check{
                 up_card: 11,
                 hole_card: 10,
                 total: 21,
@@ -198,9 +327,7 @@ mod tests {
 
         assert_eq!(
             state.transition(event), 
-            DealerState::Wait(Wait{
-                up_card: 11,
-                hole_card: 10,
+            DealerState::End(End{
                 total: 21,
             })
         );
@@ -213,7 +340,82 @@ mod tests {
 
         assert_eq!(
             state.transition(event), 
+            DealerState::Deal(Deal{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+            })
+        );
+    }
+    
+    // Check State
+    #[test]
+    fn check_state_insurance_event() {
+        let state = DealerState::Check(Check{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::Insurance;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Check(Check{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+            })
+        );
+    }
+
+    #[test]
+    fn  check_state_play_event() {
+        let state = DealerState::Check(Check{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::Play;
+
+        assert_eq!(
+            state.transition(event), 
             DealerState::Wait(Wait{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+            })
+        );
+    }
+
+    #[test]
+    fn check_state_end_event() {
+        let state = DealerState::Check(Check{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::End;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::End(End{
+                total: 21,
+            })
+        );
+    }
+
+    #[test]
+    fn check_state_no_event() {
+        let state = DealerState::Check(Check{
+                up_card: 11,
+                hole_card: 10,
+                total: 21,
+        });
+        let event = PlayerEvent::None;
+
+        assert_eq!(
+            state.transition(event), 
+            DealerState::Check(Check{
                 up_card: 11,
                 hole_card: 10,
                 total: 21,
@@ -271,9 +473,7 @@ mod tests {
 
         assert_eq!(
             state.transition(event), 
-            DealerState::Wait(Wait{
-                up_card: 11,
-                hole_card: 10,
+            DealerState::End(End{
                 total: 21,
             })
         );
@@ -282,18 +482,19 @@ mod tests {
     #[test]
     fn wait_state_no_event() {
         let state = DealerState::Wait(Wait{
-                up_card: 11,
-                hole_card: 10,
-                total: 21,
+                up_card: 3,
+                hole_card: 4,
+                total: 7,
         });
         let event = PlayerEvent::None;
 
         assert_eq!(
             state.transition(event), 
-            DealerState::Wait(Wait{
-                up_card: 11,
-                hole_card: 10,
-                total: 21,
+            DealerState::Play(Play {
+                cards: vec![3, 4],
+                total: 7,
+                soft_total: 7,
+                ace_count: 0,
             })
         );
     }
@@ -353,11 +554,8 @@ mod tests {
 
         assert_eq!(
             state.transition(event), 
-            DealerState::Play(Play {
-                cards: vec![5, 6],
-                total: 11,
-                soft_total: 11,
-                ace_count: 0,
+            DealerState::End(End {
+                total: 11
             })
         );
     }
